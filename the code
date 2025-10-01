@@ -1,0 +1,192 @@
+// Motor pins
+#define MOTOR_A_ENABLE 3
+#define MOTOR_A_DIR 5
+#define MOTOR_B_ENABLE 9
+#define MOTOR_B_DIR 10
+
+// TCRT5000 IR sensor pins
+#define TCRT_BACK 4
+#define TCRT_RIGHT 2
+#define TCRT_LEFT 7
+
+// E18-D80NK sensor pins (analog)
+#define E18_CENTER A0
+#define E18_RIGHT A1
+#define E18_LEFT A2
+
+// Sensor thresholds
+#define TCRT_THRESHOLD 500  // Adjust based on your surface
+#define E18_THRESHOLD 300   // Adjust based on your distance needs
+
+void setup() {
+  // Motor pins
+  pinMode(MOTOR_A_ENABLE, OUTPUT);
+  pinMode(MOTOR_A_DIR, OUTPUT);
+  pinMode(MOTOR_B_ENABLE, OUTPUT);
+  pinMode(MOTOR_B_DIR, OUTPUT);
+  
+  // TCRT pins (digital input with pullup for better reading)
+  pinMode(TCRT_BACK, INPUT_PULLUP);
+  pinMode(TCRT_RIGHT, INPUT_PULLUP);
+  pinMode(TCRT_LEFT, INPUT_PULLUP);
+  
+  // E18 pins are analog, no need for pinMode
+  
+  Serial.begin(9600);
+}
+
+void loop() {
+  // Read TCRT sensors (0 = detected, 1 = not detected due to pullup)
+  bool tCRTBack = !digitalRead(TCRT_BACK);  // Invert because of pullup
+  bool tCRTRight = !digitalRead(TCRT_RIGHT);
+  bool tCRTLeft = !digitalRead(TCRT_LEFT);
+  
+  // Read E18 sensors (lower values = closer objects)
+  int e18Center = analogRead(E18_CENTER);
+  int e18Right = analogRead(E18_RIGHT);
+  int e18Left = analogRead(E18_LEFT);
+  
+  // Convert E18 readings to detection booleans
+  bool e18CenterDetected = e18Center > E18_THRESHOLD;
+  bool e18RightDetected = e18Right > E18_THRESHOLD;
+  bool e18LeftDetected = e18Left > E18_THRESHOLD;
+  
+  // Debug output
+  Serial.print("TCRT - Back:");
+  Serial.print(tCRTBack);
+  Serial.print(" Right:");
+  Serial.print(tCRTRight);
+  Serial.print(" Left:");
+  Serial.println(tCRTLeft);
+  
+  Serial.print("E18 - Center:");
+  Serial.print(e18CenterDetected);
+  Serial.print(" Right:");
+  Serial.print(e18RightDetected);
+  Serial.print(" Left:");
+  Serial.println(e18LeftDetected);
+  
+  // Decision logic
+  // Priority 1: Back TCRT detected (emergency reverse)
+  if (tCRTBack) {
+    emergencyReverse();
+  }
+  // Priority 2: Front E18 sensors detection
+  else if (e18CenterDetected || e18RightDetected || e18LeftDetected) {
+    handleFrontObstacles(e18CenterDetected, e18RightDetected, e18LeftDetected);
+  }
+  // Priority 3: Side TCRT detection (line following or edge detection)
+  else if (tCRTRight || tCRTLeft) {
+    handleSideDetection(tCRTRight, tCRTLeft);
+  }
+  // Default: Move forward
+  else {
+    moveForward(150);  // Moderate speed
+  }
+  
+  delay(50);  // Small delay for stability
+}
+
+void handleFrontObstacles(bool center, bool right, bool left) {
+  if (center && !right && !left) {
+    // Obstacle directly ahead - turn based on side sensors
+    if (random(2) == 0) {  // Random choice for variety
+      turnRight(200, 100);
+    } else {
+      turnLeft(200, 100);
+    }
+  }
+  else if (right && !left) {
+    // Obstacle on right - turn left
+    turnLeft(200, 150);
+  }
+  else if (left && !right) {
+    // Obstacle on left - turn right
+    turnRight(200, 150);
+  }
+  else if (center && right && left) {
+    // Surrounded - reverse and turn
+    moveBackward(150);
+    delay(500);
+    turnRight(200, 200);
+  }
+  else {
+    // Complex obstacle pattern - cautious reverse
+    moveBackward(100);
+    delay(300);
+  }
+}
+
+void handleSideDetection(bool right, bool left) {
+  if (right && !left) {
+    // Right sensor detected - adjust left
+    adjustLeft(150, 100);
+  }
+  else if (left && !right) {
+    // Left sensor detected - adjust right
+    adjustRight(150, 100);
+  }
+  else if (left && right) {
+    // Both side sensors detected - stop and reassess
+    stopMotors();
+    delay(200);
+  }
+}
+
+void emergencyReverse() {
+  moveBackward(200);
+  delay(800);  // Reverse for longer period
+  turnRight(200, 300);  // Turn to escape
+}
+
+// Motor control functions
+void moveForward(int speed) {
+  digitalWrite(MOTOR_A_DIR, HIGH);
+  digitalWrite(MOTOR_B_DIR, HIGH);
+  analogWrite(MOTOR_A_ENABLE, speed);
+  analogWrite(MOTOR_B_ENABLE, speed);
+}
+
+void moveBackward(int speed) {
+  digitalWrite(MOTOR_A_DIR, LOW);
+  digitalWrite(MOTOR_B_DIR, LOW);
+  analogWrite(MOTOR_A_ENABLE, speed);
+  analogWrite(MOTOR_B_ENABLE, speed);
+}
+
+void turnRight(int speed, int duration) {
+  digitalWrite(MOTOR_A_DIR, HIGH);  // Right motor forward
+  digitalWrite(MOTOR_B_DIR, LOW);   // Left motor backward
+  analogWrite(MOTOR_A_ENABLE, speed);
+  analogWrite(MOTOR_B_ENABLE, speed);
+  delay(duration);
+}
+
+void turnLeft(int speed, int duration) {
+  digitalWrite(MOTOR_A_DIR, LOW);   // Right motor backward
+  digitalWrite(MOTOR_B_DIR, HIGH);  // Left motor forward
+  analogWrite(MOTOR_A_ENABLE, speed);
+  analogWrite(MOTOR_B_ENABLE, speed);
+  delay(duration);
+}
+
+void adjustRight(int speed, int duration) {
+  digitalWrite(MOTOR_A_DIR, HIGH);
+  digitalWrite(MOTOR_B_DIR, HIGH);
+  analogWrite(MOTOR_A_ENABLE, speed / 2);  // Right motor slower
+  analogWrite(MOTOR_B_ENABLE, speed);      // Left motor full speed
+  delay(duration);
+}
+
+void adjustLeft(int speed, int duration) {
+  digitalWrite(MOTOR_A_DIR, HIGH);
+  digitalWrite(MOTOR_B_DIR, HIGH);
+  analogWrite(MOTOR_A_ENABLE, speed);      // Right motor full speed
+  analogWrite(MOTOR_B_ENABLE, speed / 2);  // Left motor slower
+  delay(duration);
+}
+
+void stopMotors() {
+  analogWrite(MOTOR_A_ENABLE, 0);
+  analogWrite(MOTOR_B_ENABLE, 0);
+}
